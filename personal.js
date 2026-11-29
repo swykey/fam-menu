@@ -52,7 +52,7 @@ function notesIndex() {
       <section class="section note">
         <h2>${escapeHtml(post.title)}</h2>
         <ul>${getNotes(post.id).map(note => `<li>${escapeHtml(note.text)}</li>`).join('')}</ul>
-        <a class="quiet-action" href="#materials/${post.id}?from=notes">Открыть материал ›</a>
+        <a class="quiet-action" href="#materials/${post.id}?from=notes">Открыть материал</a>
       </section>`).join('')}</div>`
     : '<p class="lead">Здесь будут Ваши выводы по материалам.</p><div class="actions"><a class="pill" href="#materials">Открыть материалы</a></div>');
 }

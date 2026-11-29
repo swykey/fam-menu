@@ -1,12 +1,44 @@
 const screen = document.querySelector('#screen');
-const progressPercent = document.querySelector('#progress-percent');
-const navigationLinks = document.querySelectorAll('[data-nav]');
+const menu = document.querySelector('#navigation-menu');
+const wideLayout = window.matchMedia('(min-width: 780px)');
 let telegram = window.Telegram?.WebApp;
 let inTelegram = Boolean(telegram?.platform && telegram.platform !== 'unknown');
 const storageKey = 'fam-atlas:v1';
 const deviceTheme = window.matchMedia('(prefers-color-scheme: dark)');
 const themeOptions = { auto: 'Авто', dark: 'Тёмная', light: 'Светлая' };
-const startOptions = { home: 'Главная', materials: 'Материалы', saved: 'Сохранённое' };
+const labels = {
+  home: 'Главная',
+  directions: 'Направления',
+  materials: 'Материалы',
+  saved: 'Избранное',
+  community: 'Сообщество',
+  routes: 'Маршруты',
+  platforms: 'Соцсети и каналы',
+  cabinet: 'Кабинет',
+  settings: 'Настройки',
+};
+const startOptions = { home: labels.home, materials: labels.materials, saved: labels.saved };
+const dockSections = ['home', 'materials', 'saved'];
+const featuredDirections = [
+  { id: 'cs2', label: 'CS2', icon: 'game' },
+  { id: 'dota2', label: 'Dota 2', icon: 'game' },
+  { id: 'edits', label: 'Edits', icon: 'edits' },
+].filter(item => directions.some(direction => direction.id === item.id));
+
+const glyphs = {
+  home: '<path d="m3 10 9-7 9 7v10h-6v-6H9v6H3Z"/>',
+  directions: '<circle cx="12" cy="12" r="9"/><path d="m16 8-3 5-5 3 3-5Z"/>',
+  materials: '<path d="m12 3 10 5-10 5L2 8Zm-9 10 9 5 9-5M3 18l9 5 9-5"/>',
+  saved: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  community: '<path d="M21 12a8 8 0 0 1-8 8H8l-5 2 1.4-5A8 8 0 1 1 21 12Z"/>',
+  routes: '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h9a3 3 0 0 0 0-6H7a3 3 0 0 1 0-6h9"/>',
+  platforms: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+  cabinet: '<circle cx="12" cy="7" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
+  settings: '<path d="m9.5 3-.7 2.4-2.2 1.2-2.4-.5-1.8 3.1 1.7 1.8v2l-1.7 1.8 1.8 3.1 2.4-.5 2.2 1.2.7 2.4h3.6l.7-2.4 2.2-1.2 2.4.5 1.8-3.1-1.7-1.8v-2l1.7-1.8-1.8-3.1-2.4.5-2.2-1.2-.7-2.4Z"/><circle cx="11.3" cy="12" r="2.7"/>',
+  game: '<path d="M7 7h10c4 0 6 11 3 12-2 1-4-3-5-3H9c-1 0-3 4-5 3C1 18 3 7 7 7Z"/><path d="M6 11v4m-2-2h4m8-2h.1m2 3h.1"/>',
+  edits: '<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M3 11h18M4 7l4-4 4 4m0 0 4-4 4 4M10 14l5 2-5 3Z"/>',
+};
 
 function readState() {
   try {
@@ -17,18 +49,78 @@ function readState() {
   }
 }
 
+const originalPosts = [...posts];
+const originalPostIds = new Set(originalPosts.map(post => post.id));
+const channelTopic = 'Из канала';
+const channelFeedUrl = 'https://raw.githubusercontent.com/swykey/fam-menu/main/telegram-feed.json';
+const channelFeedKey = 'fam-atlas:telegram-feed:v1';
+let channelFeedSignature = '';
+let lastFeedRequest = 0;
+
+function applyChannelFeed(feed) {
+  if (feed?.schema !== 1 || !Array.isArray(feed.posts)) return false;
+  const ids = new Set(originalPostIds);
+  const channelPosts = feed.posts.flatMap(post => {
+    if (!post || !Number.isSafeInteger(post.id) || post.id < 1 || ids.has(post.id) ||
+        typeof post.title !== 'string' || !post.title.trim() ||
+        typeof post.date !== 'string' || !/^\d{2}\.\d{2}\.\d{4}$/.test(post.date) ||
+        typeof post.summary !== 'string') return [];
+    ids.add(post.id);
+    return [{
+      id: post.id, title: post.title.trim().slice(0, 120),
+      date: post.date, summary: post.summary.trim().slice(0, 480), topic: channelTopic,
+    }];
+  }).sort((a, b) => b.id - a.id);
+  const signature = JSON.stringify(channelPosts);
+  if (signature === channelFeedSignature) return false;
+  channelFeedSignature = signature;
+  posts.splice(0, posts.length, ...channelPosts, ...originalPosts);
+  return true;
+}
+
+try { applyChannelFeed(JSON.parse(localStorage.getItem(channelFeedKey))); } catch {}
+
+async function refreshChannelFeed() {
+  if (document.visibilityState === 'hidden' || Date.now() - lastFeedRequest < 60_000) return;
+  lastFeedRequest = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(channelFeedUrl, {
+      credentials: 'omit', cache: 'no-cache', signal: controller.signal,
+    });
+    if (!response.ok) return;
+    const feed = await response.json();
+    const previous = currentPage();
+    if (!applyChannelFeed(feed)) return;
+    try { localStorage.setItem(channelFeedKey, JSON.stringify(feed)); } catch {}
+    if (!location.hash || location.hash.startsWith('#tgWebApp')) initialPage = launchPage();
+    const page = currentPage();
+    if (previous.section !== page.section || previous.item?.id !== page.item?.id) render();
+    else if (page.section === 'home') {
+      const featured = screen.querySelector('#home-featured-row');
+      if (featured) featured.innerHTML = featuredMaterial();
+    } else if (Object.hasOwn(collections, page.section)) fillMaterials();
+  } catch {
+    // The existing catalog and last successful feed stay available.
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 const saved = readState();
 const completed = new Set(Array.isArray(saved.completed) ? saved.completed : []);
 const bookmarks = new Set(Array.isArray(saved.bookmarks) ? saved.bookmarks : []);
-const notes = new Map(posts.flatMap(post => {
-  const items = saved.notes?.[post.id];
+const notes = new Map(Object.entries(saved.notes ?? {}).flatMap(([key, items]) => {
+  const id = Number(key);
+  if (!Number.isSafeInteger(id) || id < 1 || String(id) !== key || !Array.isArray(items)) return [];
   const ids = new Set();
-  return Array.isArray(items) ? [[post.id, items.filter(note => note &&
+  return [[id, items.filter(note => note &&
     typeof note.text === 'string' && typeof note.id === 'string' && /^[\w-]{1,100}$/.test(note.id) &&
-    !ids.has(note.id) && ids.add(note.id))]] : [];
+    !ids.has(note.id) && ids.add(note.id))]];
 }));
 let largeText = saved.largeText === true;
-let theme = typeof saved.theme === 'string' && Object.hasOwn(themeOptions, saved.theme) ? saved.theme : 'dark';
+let theme = typeof saved.theme === 'string' && Object.hasOwn(themeOptions, saved.theme) ? saved.theme : 'light';
 let startScreen = typeof saved.startScreen === 'string' && Object.hasOwn(startOptions, saved.startScreen) ? saved.startScreen : 'home';
 let editingNote = null;
 let undo = null;
@@ -69,11 +161,14 @@ function launchPage() {
 function applyTheme() {
   const systemDark = inTelegram ? telegram.colorScheme === 'dark' : deviceTheme.matches;
   document.documentElement.dataset.theme = theme === 'auto' ? (systemDark ? 'dark' : 'light') : theme;
-  const background = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  const styles = getComputedStyle(document.documentElement);
+  const background = styles.getPropertyValue('--bg').trim();
+  const surface = styles.getPropertyValue('--surface').trim();
   document.querySelector('meta[name="theme-color"]').content = background;
   if (!inTelegram) return;
   telegramCall(() => { if (telegram.isVersionAtLeast?.('6.1')) telegram.setBackgroundColor(background); });
-  telegramCall(() => { if (telegram.isVersionAtLeast?.('6.9')) telegram.setHeaderColor(background); });
+  telegramCall(() => { if (telegram.isVersionAtLeast?.('6.9')) telegram.setHeaderColor(surface); });
+  telegramCall(() => { if (telegram.isVersionAtLeast?.('7.10')) telegram.setBottomBarColor(surface); });
 }
 
 let initialPage = launchPage();
@@ -89,11 +184,11 @@ function currentPage() {
   const sourceRoute = routes.find(route => 'route-' + route.id === from &&
     (route.next.href === '#' + path || route.steps.some(step => step.href === '#' + path)));
   const routeBack = sourceRoute && 'routes/' + sourceRoute.id;
-  const directionBack = routeBack || (from === 'community' ? 'community' : 'directions');
+  const directionBack = routeBack || (['home', 'community'].includes(from) ? from : 'directions');
 
   if (section === 'materials' && id) {
     const post = posts.find(item => String(item.id) === id);
-    const source = ['saved', 'notes', 'progress'].includes(from) ? from : 'materials';
+    const source = ['home', 'saved', 'notes', 'progress'].includes(from) ? from : 'materials';
     if (post) return { section: 'post', item: post, back: routeBack || source };
   }
   if (section === 'directions' && id) {
@@ -110,24 +205,21 @@ function currentPage() {
   if (section === 'discord') {
     return { section, back: from === 'platforms' ? 'platforms' : from === 'community' ? 'community' : 'home' };
   }
-  if (section === 'faq') return { section, back: from === 'support' ? 'support' : 'home' };
-  if (section === 'notes' || section === 'settings') return { section, back: 'cabinet' };
+  if (section === 'faq') return { section, back: from === 'support' ? 'support' : 'cabinet' };
+  if (['notes', 'settings', 'progress', 'season', 'support'].includes(section)) return { section, back: 'cabinet' };
   return { section: rootPages.includes(section) ? section : 'home', back: 'home' };
 }
 
-function arrow(symbol = '›') {
-  return `<span class="arrow" aria-hidden="true">${symbol}</span>`;
-}
-
-function backLink(path) {
-  if (path === 'home') return '';
-  const labels = {
+function backLink(path, showHomeBack = false) {
+  if (path === 'home' && !showHomeBack) return '';
+  const backLabels = {
+    home: 'На главную',
     materials: 'К материалам', community: 'К сообществу', directions: 'К направлениям',
-    platforms: 'К площадкам', routes: 'К маршрутам', saved: 'К сохранённому',
+    platforms: 'К соцсетям и каналам', routes: 'К маршрутам', saved: 'К избранному',
     notes: 'К заметкам', progress: 'К прогрессу', cabinet: 'В кабинет', support: 'К поддержке',
   };
-  const text = path.startsWith('routes/') ? 'К маршруту' : labels[path] || 'Назад';
-  return `<a class="back" href="#${path}">←&nbsp; ${text}</a>`;
+  const text = path.startsWith('routes/') ? 'К маршруту' : backLabels[path] || 'Назад';
+  return `<a class="back" href="#${path}">${text}</a>`;
 }
 
 function outbound(href) {
@@ -152,7 +244,7 @@ function row(title, subtitle, href, external = false, { descriptionId, avatar } 
   return `<a class="row${avatar ? ' row-avatar' : ''}" href="${escapeHtml(href)}"${external ? outbound(href) : ''}${descriptionId ? ' aria-describedby="' + escapeHtml(descriptionId) + '"' : ''}>
     ${directionAvatar(avatar, 36)}
     <span class="row-copy"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(subtitle)}</small></span>
-    ${arrow(external ? '↗' : '→')}
+
   </a>`;
 }
 
@@ -178,43 +270,75 @@ function nextStepIndex(route) {
   return route.steps.findIndex(step => !completed.has(stepKey(route, step)));
 }
 
-function home() {
-  const active = routes.find(item => item.id === lastRoute && nextStepIndex(item) >= 0);
-  const startLink = active ? '#routes/' + active.id : '#routes';
-  const next = active?.steps[nextStepIndex(active)].title;
-  return `<section class="intro" aria-labelledby="menu-title">
-    <h1 id="menu-title">Меню FAM</h1>
-    <p class="byline">Сергей Лисовский</p>
-    <form id="home-search" class="home-search" role="search">
-      <span class="magnifier" aria-hidden="true"></span>
-      <input name="query" type="search" aria-label="Поиск по материалам" placeholder="Поиск по материалам" enterkeyhint="search">
-      <button type="submit" aria-label="Найти">→</button>
-    </form>
-  </section>
-  <nav class="card-grid home-shortcuts" aria-label="Площадки и закладки">
-    ${row('Площадки', 'Соцсети и группы', '#platforms')}
-    ${row('Сохранённое', 'Ваши закладки', '#saved')}
-  </nav>
-  <section class="feature" aria-labelledby="route-feature">
-    <h2 id="route-feature">${active ? escapeHtml(active.title) : 'С чего начать'}</h2>
-    <p>${next ? `Дальше — ${escapeHtml(next[0].toLocaleLowerCase('ru') + next.slice(1))}` : 'Три маршрута по материалам и направлениям FAM.'}</p>
-    <div class="feature-actions">
-      <a class="pill pill-solid" href="${startLink}">${active ? 'Продолжить маршрут' : 'Выбрать маршрут'} ${arrow('→')}</a>
-      ${active ? '<a class="quiet-action" href="#routes">Все маршруты</a>' : ''}
-    </div>
-  </section>`;
+function icon(name) {
+  return `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true">${glyphs[name]}</svg>`;
 }
 
-function page(title, back, content, avatar) {
+function menuLink(path, label = labels[path], glyph = path) {
+  return `<a class="menu-link" href="#${path}" data-nav="${path}">${icon(glyph)}<span>${label}</span></a>`;
+}
+
+function buildNavigation() {
+  const primary = ['home', 'directions', 'materials', 'saved'].map(path => menuLink(path)).join('');
+  const shortcuts = featuredDirections.map(({ id, label, icon: glyph }) => menuLink(`directions/${id}`, label, glyph)).join('');
+  const more = ['community', 'routes', 'platforms', 'cabinet', 'settings'].map(path => menuLink(path)).join('');
+  const contents = `<nav class="menu-group" aria-label="Разделы FELIX">${primary}</nav>
+    ${shortcuts ? `<nav class="menu-group" aria-label="Быстрые переходы"><p>Быстрый доступ</p>${shortcuts}</nav>` : ''}
+    <nav class="menu-group menu-more" aria-label="Другие разделы">${more}</nav>`;
+  document.querySelectorAll('.menu-links').forEach(node => { node.innerHTML = contents; });
+  document.querySelector('.dock').innerHTML = dockSections.map(path => menuLink(path)).join('') +
+    `<button type="button" id="menu-toggle" aria-haspopup="dialog" aria-controls="navigation-menu" aria-expanded="false">${icon('menu')}<span>Меню</span></button>`;
+}
+
+function cover(path, title, art) {
+  return `<a class="cover cover-${art}" href="#${path}"><span class="cover-art" aria-hidden="true"></span><span class="cover-title">${title}</span></a>`;
+}
+
+function featuredMaterial() {
+  const featured = posts.find(post => post.topic === channelTopic) ||
+    posts.find(post => post.id === 107) || posts[0];
+  return featured ? row(featured.title, featured.topic + ' · ' + featured.date,
+    '#materials/' + featured.id + '?from=home') : '';
+}
+
+function home() {
+  const active = routes.find(item => item.id === lastRoute && nextStepIndex(item) >= 0);
+  const next = active?.steps[nextStepIndex(active)].title;
+  return `<div class="home-layout">
+    <section class="intro" aria-labelledby="menu-title">
+      <h1 id="menu-title">${labels.home}</h1>
+      <form id="home-search" class="home-search" role="search">
+        <span class="magnifier" aria-hidden="true"></span>
+        <input name="query" type="search" aria-label="Поиск по материалам" placeholder="Поиск по материалам" enterkeyhint="search">
+        <button type="submit">Найти</button>
+      </form>
+    </section>
+    ${cover('materials', labels.materials, 'hero')}
+    <section aria-labelledby="featured-directions">
+      <div class="shelf-title"><h2 id="featured-directions">Направления</h2><a class="quiet-action" href="#directions" aria-label="Все направления">Все</a></div>
+      <div class="cover-grid">${featuredDirections.map(({ id, label }) => cover(`directions/${id}?from=home`, label, id)).join('')}</div>
+    </section>
+    <a class="community-entry" href="#community">${icon('community')}${labels.community}</a>
+    <section class="home-library" aria-labelledby="featured-material"><h2 id="featured-material">Из библиотеки</h2>
+      <div class="list" id="home-featured-row">${featuredMaterial()}</div>
+    </section>
+    <div class="list home-routes">
+      ${active && next ? row('Продолжить маршрут', next, '#routes/' + active.id) : ''}
+      ${row('Маршруты', 'Подборки материалов и практических шагов', '#routes')}
+    </div>
+  </div>`;
+}
+
+function page(title, back, content, avatar, showHomeBack = false) {
   title = escapeHtml(title);
   const heading = avatar ? `<h1 class="direction-heading">${directionAvatar(avatar, 54)}${title}</h1>` : `<h1>${title}</h1>`;
-  return `<section class="page">${backLink(back)}${heading}${content}</section>`;
+  return `<section class="page">${backLink(back, showHomeBack)}${heading}${content}</section>`;
 }
 
 function materials({ section }) {
   const isSaved = section === 'saved';
-  const filters = ['', ...new Set(posts.map(post => post.topic))];
-  return page(isSaved ? 'Сохранённое' : 'Материалы', 'home', `
+  const filters = ['', ...new Set([...originalPosts.map(post => post.topic), channelTopic])];
+  return page(labels[section], 'home', `
     ${isSaved ? '<p class="lead">Материалы, к которым Вы хотите вернуться.</p>' : ''}
     <input id="search" class="search" type="search" aria-label="Найти материал" placeholder="Найти материал">
     <div class="filters" role="group" aria-label="Темы">
@@ -253,12 +377,12 @@ function materialDetails(post, back) {
   const read = completed.has('materials/' + post.id);
   const bookmarked = bookmarks.has(post.id);
   return `<article class="page post">
-    ${backLink(back)}
+    ${backLink(back, true)}
     <p class="eyebrow">${escapeHtml(post.topic)} · ${escapeHtml(post.date)}</p>
     <h1>${escapeHtml(post.title)}</h1>
-    <p class="lead">${escapeHtml(post.summary)}</p>
+    ${post.summary ? `<p class="lead">${escapeHtml(post.summary)}</p>` : ''}
     <div class="actions">
-      <a class="pill pill-solid" href="${channel}/${post.id}"${outbound(channel)}>Открыть пост ↗</a>
+      <a class="pill pill-solid" href="${channel}/${post.id}"${outbound(channel)}>Читать в Telegram</a>
       <button class="pill" type="button" data-bookmark="${post.id}" aria-pressed="${bookmarked}">${bookmarked ? '✓ Сохранено' : 'Сохранить'}</button>
       <button class="pill" type="button" data-read="${post.id}" aria-pressed="${read}">${read ? '✓ Прочитано' : 'Отметить прочитанным'}</button>
     </div>
@@ -285,11 +409,12 @@ function community({ back }) {
         ${row('Discord FAM', discordInvite ? 'Сервер сообщества' : 'Как получить приглашение', '#discord?from=community')}
       </div>
     </div>
-    <div class="actions"><a class="quiet-action" href="#platforms">Все площадки FAM ›</a></div>`);
+    <div class="actions"><a class="quiet-action" href="#platforms">Все соцсети и каналы</a></div>`);
 }
 
 function directionIndex({ back }) {
   return page('Направления', back, `
+    <p class="lead">Все проекты FAM: что делает каждый и как присоединиться.</p>
     <div class="section card-grid">
       ${directions.map(item => directionRow(item)).join('')}
     </div>`);
@@ -298,13 +423,13 @@ function directionIndex({ back }) {
 function directionDetails(direction, back) {
   const link = direction.telegramGroup || direction.link;
   const action = link
-    ? `<a class="pill pill-solid" href="${escapeHtml(safeHref(link))}"${outbound(safeHref(link))}>${direction.telegramGroup ? 'Открыть группу' : 'Открыть канал'} ↗</a>`
+    ? `<a class="pill pill-solid" href="${escapeHtml(safeHref(link))}"${outbound(safeHref(link))}>${direction.telegramGroup ? 'Открыть группу' : 'Открыть канал'}</a>`
     : direction.id === 'projects' && back !== 'routes/project'
-      ? '<a class="pill pill-solid" href="#routes/project">К маршруту проекта →</a>'
+      ? '<a class="pill pill-solid" href="#routes/project">К маршруту проекта</a>'
       : '';
   return page(direction.title, back, `
     <p class="lead">${escapeHtml(direction.description)}</p>
-    ${action ? '<div class="actions">' + action + '</div>' : ''}`, direction.avatar);
+    ${action ? '<div class="actions">' + action + '</div>' : ''}`, direction.avatar, true);
 }
 
 function starSummary() {
@@ -344,7 +469,7 @@ function routeDetails(route, back) {
         const link = step.href?.startsWith('#') ? step.href + '?from=route-' + route.id : step.href;
         const external = link?.startsWith('https:');
         const title = link
-          ? `<a href="${escapeHtml(safeHref(link))}"${external ? outbound(safeHref(link)) : ''}>${escapeHtml(step.title)}${external ? ' ↗' : ''}</a>`
+          ? `<a href="${escapeHtml(safeHref(link))}"${external ? outbound(safeHref(link)) : ''}>${escapeHtml(step.title)}</a>`
           : escapeHtml(step.title);
         return `<li class="route-step"${index === nextStepIndex(route) ? ' data-next' : ''}>
           <span class="step-no" aria-hidden="true">${index + 1}</span>
@@ -354,7 +479,7 @@ function routeDetails(route, back) {
       }).join('')}
     </ol>
     <div class="actions">
-      <a class="quiet-action" href="${escapeHtml(safeHref(route.next.href + '?from=route-' + route.id))}">${escapeHtml(route.next.label)} ›</a>
+      <a class="quiet-action" href="${escapeHtml(safeHref(route.next.href + '?from=route-' + route.id))}">${escapeHtml(route.next.label)}</a>
     </div>`);
 }
 
@@ -380,7 +505,7 @@ function progressPage({ back }) {
     ${next ? `<section class="section"><h2>Следующий материал</h2><div class="list">
       ${row(next.title, next.topic, '#materials/' + next.id + '?from=progress')}
     </div></section>` : ''}
-    <div class="actions"><a class="quiet-action" href="#materials">Все материалы ›</a></div>`);
+    <div class="actions"><a class="quiet-action" href="#materials">Все материалы</a></div>`);
 }
 
 function cabinet() {
@@ -388,10 +513,18 @@ function cabinet() {
   return page('Кабинет', 'home', `
     ${starSummary()}
     <div class="section list">
-      ${row('Прогресс', 'Отметки по материалам', '#progress')}
+      ${row('Прогресс', 'Материалы прочитаны на ' + readingProgress().percent + '%', '#progress')}
       ${row('Заметки', 'Всего ' + noteTotal, '#notes')}
       ${row('Настройки', 'Тема, размер текста и экран при открытии', '#settings')}
     </div>
+    <section class="section">
+      <h2>Помощь и новости</h2>
+      <div class="list">
+        ${row('Вопросы и ответы', 'Закладки, заметки и звёзды', '#faq')}
+        ${row('Поддержка', 'Написать менеджеру', '#support')}
+        ${row('Сезон 0', 'Скоро', '#season')}
+      </div>
+    </section>
     <p class="fine-print">Прогресс и настройки хранятся в этом браузере.</p>`);
 }
 
@@ -424,7 +557,7 @@ function settings({ back }) {
 }
 
 function platformIndex({ back }) {
-  return page('FAM на площадках', back, `
+  return page('Соцсети и каналы', back, `
     <div class="platform-groups">
     ${platforms.map(group => `<section class="section">
       <h2>${escapeHtml(group.title)}</h2>
@@ -438,30 +571,33 @@ function platformIndex({ back }) {
 
 function discordPage({ back }) {
   const action = discordInvite
-    ? `<a class="pill pill-solid" href="${discordInvite}"${outbound(discordInvite)}>Открыть Discord ↗</a>`
-    : `<a class="pill pill-solid" href="${manager}"${outbound(manager)}>Попросить приглашение ↗</a>`;
+    ? `<a class="pill pill-solid" href="${discordInvite}"${outbound(discordInvite)}>Открыть Discord</a>`
+    : `<a class="pill pill-solid" href="${manager}"${outbound(manager)}>Попросить приглашение</a>`;
   return page('Discord FAM', back, `
     <p class="lead">${discordInvite ? 'Сервер сообщества FAM.' : 'Актуальное приглашение можно попросить у менеджера FAM.'}</p>
     <div class="actions">${action}</div>`);
 }
 
-function support() {
-  return page('Поддержка', 'home', `
+function support({ back }) {
+  return page('Поддержка', back, `
     <p class="lead">Если возник вопрос по FAM или что-то не открывается, напишите менеджеру в Telegram.</p>
     <div class="actions">
-      <a class="pill pill-solid" href="${manager}"${outbound(manager)}>Написать менеджеру ↗</a>
+      <a class="pill pill-solid" href="${manager}"${outbound(manager)}>Написать менеджеру</a>
     </div>`);
 }
 
 function faq({ back }) {
   const items = [
-    ['Как считается прогресс?', 'Процент показывает, какую часть каталога Вы отметили прочитанной. Список закладок открывается через «Сохранённое» на главной.'],
+    ['Где мои закладки?', 'На карточке материала нажмите «Сохранить». Закладки появятся в разделе «Избранное».'],
+    ['Как считается прогресс?', 'На карточке материала нажмите «Отметить прочитанным». В кабинете видна доля прочитанных материалов.'],
     ['Где найти свои заметки?', 'Откройте материал и прокрутите к заметкам под кнопками. Все записи по материалам также собраны в разделе «Заметки» в кабинете.'],
     ['Когда начисляется звезда?', 'За маршрут начисляется одна звезда после отметки всех его шагов. Счёт виден в кабинете.'],
+    ['Будут ли закладки на другом устройстве?', 'Закладки, заметки и прогресс хранятся в браузере или клиенте Telegram, где Вы их добавили.'],
   ];
   return page('Вопросы и ответы', back, `
     <div class="section faq-list">${items.map(([question, answer]) =>
-      `<details><summary>${question}</summary><p>${answer}</p></details>`).join('')}</div>`);
+      `<details><summary>${question}</summary><p>${answer}</p></details>`).join('')}</div>
+    <a class="quiet-action" href="#support">Связаться с поддержкой</a>`);
 }
 
 function season(back) {
@@ -489,6 +625,10 @@ const renderers = {
   season: ({ back }) => season(back),
 };
 
+buildNavigation();
+const navigationLinks = document.querySelectorAll('[data-nav]');
+const menuToggle = document.querySelector('#menu-toggle');
+
 function render() {
   const page = currentPage();
   document.documentElement.toggleAttribute('data-large-text', largeText);
@@ -498,28 +638,74 @@ function render() {
     fillMaterials();
   }
   const activeSection = {
-    post: 'materials',
+    post: page.back === 'saved' ? 'saved' : 'materials',
     direction: page.back === 'community' ? 'community' : 'directions',
     discord: page.back === 'community' ? 'community' : 'discord',
     notes: 'cabinet',
-    settings: 'cabinet',
+    progress: 'cabinet',
+    support: 'cabinet',
+    season: 'cabinet',
+    faq: 'cabinet',
   }[page.section] || page.section;
+  const activeDirection = page.section === 'direction' ? 'directions/' + page.item.id : null;
   for (const link of navigationLinks) {
-    if (link.dataset.nav === activeSection) link.setAttribute('aria-current', activeSection === page.section ? 'page' : 'location');
+    const target = link.dataset.nav;
+    if (target === page.section || target === activeDirection) link.setAttribute('aria-current', 'page');
+    else if (target === activeSection) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
   }
-  progressPercent.textContent = readingProgress().percent + '%';
-  if (inTelegram) {
-    telegramCall(() => { if (page.section === 'home') telegram.BackButton?.hide(); else telegram.BackButton?.show(); });
-  }
+  if (dockSections.includes(activeSection)) menuToggle.removeAttribute('aria-current');
+  else menuToggle.setAttribute('aria-current', 'location');
+  syncTelegramBack(page.section);
 }
+
+function syncTelegramBack(section = currentPage().section) {
+  if (!inTelegram) return;
+  telegramCall(() => {
+    if (menu.open || section !== 'home') telegram.BackButton?.show();
+    else telegram.BackButton?.hide();
+  });
+}
+
+function openMenu() {
+  if (menu.open || wideLayout.matches) return;
+  menu.showModal();
+  menuToggle.setAttribute('aria-expanded', 'true');
+  syncTelegramBack();
+}
+
+function closeMenu() {
+  if (!menu.open) return false;
+  menu.close();
+  menuToggle.setAttribute('aria-expanded', 'false');
+  if (!wideLayout.matches) menuToggle.focus({ preventScroll: true });
+  syncTelegramBack();
+  return true;
+}
+
+function handleTelegramBack() {
+  if (closeMenu()) return;
+  const page = currentPage();
+  if (page.section !== 'home') location.hash = page.back;
+}
+
+menuToggle.addEventListener('click', openMenu);
+menu.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeMenu();
+});
+menu.addEventListener('click', event => {
+  if (event.target === menu || event.target.closest('#menu-close, a[href^="#"]')) closeMenu();
+});
+wideLayout.addEventListener?.('change', event => {
+  if (event.matches && closeMenu()) screen.focus({ preventScroll: true });
+});
 
 function toggleStored(set, key) {
   const marked = !set.has(key);
   if (marked) set.add(key);
   else set.delete(key);
   saveState();
-  if (set === completed) progressPercent.textContent = readingProgress().percent + '%';
   return marked;
 }
 
@@ -604,6 +790,7 @@ screen.addEventListener('submit', event => {
 });
 
 window.addEventListener('hashchange', () => {
+  closeMenu();
   editingNote = null;
   render();
   screen.focus({ preventScroll: true });
@@ -625,17 +812,21 @@ function connectTelegram() {
       telegram.SettingsButton?.onClick(() => { location.hash = 'settings'; });
     }
   });
-  telegramCall(() => telegram.BackButton?.onClick(() => { location.hash = currentPage().back; }));
+  telegramCall(() => telegram.BackButton?.onClick(handleTelegramBack));
   if (!location.hash || location.hash.startsWith('#tgWebApp')) {
-    initialPage = launchPage();
-    render();
+    const nextPage = launchPage();
+    if (initialPage !== nextPage) {
+      initialPage = nextPage;
+      render();
+    }
   }
   applyTheme();
-  telegramCall(() => { if (currentPage().section === 'home') telegram.BackButton?.hide(); else telegram.BackButton?.show(); });
+  syncTelegramBack();
   telegramCall(() => telegram.ready());
 }
 
 function loadTelegramSdk() {
+  if (location.protocol === 'file:') return;
   const sdk = document.createElement('script');
   sdk.src = 'https://telegram.org/js/telegram-web-app.js?65';
   sdk.async = true;
@@ -647,6 +838,11 @@ deviceTheme.addEventListener?.('change', () => { if (!inTelegram && theme === 'a
 if (new URLSearchParams(location.search).get('mark') === 'stripes') document.documentElement.dataset.mark = 'stripes';
 applyTheme();
 render();
+if (location.protocol !== 'file:' && typeof fetch === 'function') {
+  refreshChannelFeed();
+  window.setInterval(refreshChannelFeed, 5 * 60_000);
+  document.addEventListener('visibilitychange', refreshChannelFeed);
+}
 if (telegram) connectTelegram();
 else if (document.readyState === 'complete') loadTelegramSdk();
 // A pending SDK request must not keep Telegram Desktop's page loader visible.

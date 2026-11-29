@@ -49,7 +49,7 @@ const routes = [
     id: 'community',
     title: 'Познакомиться с FAM',
     description: 'Узнать, чем занимаются направления и где выходят публикации.',
-    next: { label: 'Открыть площадки FAM', href: '#platforms' },
+    next: { label: 'Открыть соцсети и каналы', href: '#platforms' },
     steps: [
       { title: 'Посмотреть карту направлений', type: 'Направления', href: '#directions' },
       { title: 'Выбрать, где участвовать', type: 'Сообщество', href: '#community' },
