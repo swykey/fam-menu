@@ -295,8 +295,7 @@ function cover(path, title, art) {
 }
 
 function featuredMaterial() {
-  const featured = posts.find(post => post.topic === channelTopic) ||
-    posts.find(post => post.id === 107) || posts[0];
+  const featured = posts.find(post => post.id === 107) || posts[0];
   return featured ? row(featured.title, featured.topic + ' · ' + featured.date,
     '#materials/' + featured.id + '?from=home') : '';
 }
@@ -314,14 +313,14 @@ function home() {
       </form>
     </section>
     ${cover('materials', labels.materials, 'hero')}
+    <section class="home-library" aria-labelledby="featured-material"><h2 id="featured-material">Из библиотеки</h2>
+      <div class="list" id="home-featured-row">${featuredMaterial()}</div>
+    </section>
     <section aria-labelledby="featured-directions">
       <div class="shelf-title"><h2 id="featured-directions">Направления</h2><a class="quiet-action" href="#directions" aria-label="Все направления">Все</a></div>
       <div class="cover-grid">${featuredDirections.map(({ id, label }) => cover(`directions/${id}?from=home`, label, id)).join('')}</div>
     </section>
     <a class="community-entry" href="#community">${icon('community')}${labels.community}</a>
-    <section class="home-library" aria-labelledby="featured-material"><h2 id="featured-material">Из библиотеки</h2>
-      <div class="list" id="home-featured-row">${featuredMaterial()}</div>
-    </section>
     <div class="list home-routes">
       ${active && next ? row('Продолжить маршрут', next, '#routes/' + active.id) : ''}
       ${row('Маршруты', 'Подборки материалов и практических шагов', '#routes')}

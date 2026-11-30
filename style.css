@@ -113,7 +113,7 @@ button { cursor: pointer; }
   height: 34px;
   flex: none;
   border-radius: 9px;
-  background: #000 url('assets/fam-original.jpg') center / cover no-repeat;
+  background: #08080d url('assets/felix-orbit.svg') center / 135% no-repeat;
 }
 :root[data-mark="stripes"] .brand-mark {
   width: 29px;
@@ -194,8 +194,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .cover-hero {
   --tile-color: #6728c9;
   width: 100%;
-  aspect-ratio: 1.77;
-  max-height: 305px;
+  aspect-ratio: 2.8;
+  max-height: 190px;
   padding: 16px 18px;
   border-radius: 17px;
 }
